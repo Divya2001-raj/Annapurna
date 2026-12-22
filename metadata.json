@@ -1,0 +1,6 @@
+{
+  "name": "Annapurna",
+  "description": "Bengaluru homemade regional food delivery platform connecting customers with verified home chefs in plastic-free packaging with strict address privacy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
