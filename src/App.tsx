@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { Home, MessageSquareText, ShoppingBag, ShieldCheck } from 'lucide-react';
 import { SEED_MEALS, SEED_ORDERS } from './data/seedCatalog';
 import { executePlaceOrder } from './lib/assistantTools';
+import { runLocalFallbackAssistant } from './lib/localFallbackAssistant';
 import type {
+  AssistantMode,
   AssistantToolEvent,
   BengaluruArea,
   ChatMessage,
@@ -43,6 +45,20 @@ function nowLabel(): string {
   });
 }
 
+function isJsonResponse(response: Response): boolean {
+  const ct = response.headers.get('content-type') || '';
+  return ct.toLowerCase().includes('application/json');
+}
+
+async function safeReadJson<T>(response: Response): Promise<T | null> {
+  if (!isJsonResponse(response)) return null;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [meals, setMeals] = useState<Meal[]>(() => {
@@ -71,6 +87,30 @@ export default function App() {
   const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
   const [prefillPrompt, setPrefillPrompt] = useState<string | null>(null);
   const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantMode, setAssistantMode] = useState<AssistantMode>('checking');
+
+  // Probe backend health safely without throwing on HTML/404 (e.g. static Vercel hosting)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/health', { method: 'GET' });
+        if (!res.ok) {
+          if (!cancelled) setAssistantMode('fallback');
+          return;
+        }
+        const data = await safeReadJson<{ ok?: boolean }>(res);
+        if (!cancelled) {
+          setAssistantMode(data?.ok ? 'server' : 'fallback');
+        }
+      } catch {
+        if (!cancelled) setAssistantMode('fallback');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -121,6 +161,44 @@ export default function App() {
     [meals]
   );
 
+  const applyAssistantResult = useCallback(
+    (payload: {
+      reply?: string;
+      tool_events?: AssistantToolEvent[];
+      new_orders?: OrderRecord[];
+      catalog_updates?: Record<string, number>;
+      privacy_guard_passed?: boolean;
+      mode: 'server' | 'fallback';
+    }) => {
+      if (payload.catalog_updates && Object.keys(payload.catalog_updates).length > 0) {
+        setMeals((prev) =>
+          prev.map((m) =>
+            Object.prototype.hasOwnProperty.call(payload.catalog_updates!, m.meal_id)
+              ? { ...m, available_qty: payload.catalog_updates![m.meal_id] }
+              : m
+          )
+        );
+      }
+
+      if (Array.isArray(payload.new_orders) && payload.new_orders.length > 0) {
+        setOrders((prev) => [...payload.new_orders!, ...prev]);
+        setHighlightedOrderId(payload.new_orders[0].order_id);
+      }
+
+      const assistantReply: ChatMessage = {
+        id: `msg-${Date.now()}-a`,
+        role: 'assistant',
+        text: payload.reply || 'Done! Let me know if you need anything else.',
+        timestamp: nowLabel(),
+        tool_events: payload.tool_events,
+        privacy_guard_passed: payload.privacy_guard_passed ?? true,
+        mode: payload.mode,
+      };
+      setChatMessages((prev) => [...prev, assistantReply]);
+    },
+    []
+  );
+
   const handleSendAssistantMessage = useCallback(
     async (text: string) => {
       const userMessage: ChatMessage = {
@@ -133,6 +211,14 @@ export default function App() {
       const nextHistory = [...chatMessages, userMessage];
       setChatMessages(nextHistory);
       setAssistantLoading(true);
+
+      // If we already detected static hosting (no /api server), respond immediately via local engine
+      if (assistantMode === 'fallback') {
+        const fallbackResult = runLocalFallbackAssistant(text, meals);
+        applyAssistantResult(fallbackResult);
+        setAssistantLoading(false);
+        return;
+      }
 
       try {
         // Only send public-safe catalog fields (no exact addresses exist anywhere)
@@ -162,61 +248,70 @@ export default function App() {
           }),
         });
 
-        const payload = (await response.json()) as {
+        // Verify content-type BEFORE calling response.json() so HTML/plain-text 404s never throw SyntaxError
+        const payload = await safeReadJson<{
           reply?: string;
           tool_events?: AssistantToolEvent[];
           new_orders?: OrderRecord[];
           catalog_updates?: Record<string, number>;
+          privacy_guard_passed?: boolean;
           error?: string;
-        };
+        }>(response);
+
+        const shouldFallback =
+          !payload ||
+          response.status === 404 ||
+          response.status === 405 ||
+          response.status === 502 ||
+          response.status === 503;
+
+        if (shouldFallback) {
+          setAssistantMode('fallback');
+          const fallbackResult = runLocalFallbackAssistant(text, meals);
+          applyAssistantResult(fallbackResult);
+          return;
+        }
 
         if (!response.ok) {
           throw new Error(payload.error || 'Could not reach the ordering assistant.');
         }
 
-        if (payload.catalog_updates && Object.keys(payload.catalog_updates).length > 0) {
-          setMeals((prev) =>
-            prev.map((m) =>
-              Object.prototype.hasOwnProperty.call(payload.catalog_updates!, m.meal_id)
-                ? { ...m, available_qty: payload.catalog_updates![m.meal_id] }
-                : m
-            )
-          );
-        }
-
-        if (Array.isArray(payload.new_orders) && payload.new_orders.length > 0) {
-          setOrders((prev) => [...payload.new_orders!, ...prev]);
-          setHighlightedOrderId(payload.new_orders[0].order_id);
-        }
-
-        const assistantReply: ChatMessage = {
-          id: `msg-${Date.now()}-a`,
-          role: 'assistant',
-          text: payload.reply || 'Done! Let me know if you need anything else.',
-          timestamp: nowLabel(),
+        setAssistantMode('server');
+        applyAssistantResult({
+          reply: payload.reply,
           tool_events: payload.tool_events,
-        };
-        setChatMessages((prev) => [...prev, assistantReply]);
+          new_orders: payload.new_orders,
+          catalog_updates: payload.catalog_updates,
+          privacy_guard_passed: payload.privacy_guard_passed ?? true,
+          mode: 'server',
+        });
       } catch (err: unknown) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Unable to reach the ordering assistant right now. Please try again.';
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            id: `msg-${Date.now()}-e`,
-            role: 'assistant',
-            text: message,
-            timestamp: nowLabel(),
-            error: true,
-          },
-        ]);
+        // Network failures or missing backend fall back seamlessly; preserve explicit JSON API errors
+        if (err instanceof TypeError) {
+          setAssistantMode('fallback');
+          const fallbackResult = runLocalFallbackAssistant(text, meals);
+          applyAssistantResult(fallbackResult);
+        } else {
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Unable to reach the ordering assistant right now. Please try again.';
+          setChatMessages((prev) => [
+            ...prev,
+            {
+              id: `msg-${Date.now()}-e`,
+              role: 'assistant',
+              text: message,
+              timestamp: nowLabel(),
+              error: true,
+            },
+          ]);
+        }
       } finally {
         setAssistantLoading(false);
       }
     },
-    [chatMessages, meals]
+    [chatMessages, meals, assistantMode, applyAssistantResult]
   );
 
   const handleUpdateProof = (
@@ -359,6 +454,7 @@ export default function App() {
           <AssistantView
             messages={chatMessages}
             catalog={meals}
+            assistantMode={assistantMode}
             prefillPrompt={prefillPrompt}
             onClearPrefill={() => setPrefillPrompt(null)}
             onSendMessage={handleSendAssistantMessage}
@@ -384,6 +480,7 @@ export default function App() {
         {activeTab === 'trust' && (
           <TrustView
             orders={orders}
+            assistantMode={assistantMode}
             onGoToOrders={() => setActiveTab('orders')}
             onResetDemo={handleResetDemo}
           />

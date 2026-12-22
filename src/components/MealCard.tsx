@@ -111,20 +111,23 @@ export function MealCard({ meal, onOrder }: MealCardProps) {
           {meal.description}
         </p>
 
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#F0EAE1] pt-3 text-xs text-[#565048]">
-          <span className="inline-flex items-center gap-1 text-[#1F5136] font-medium">
-            <Leaf className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Plastic-free
-          </span>
-          <span aria-hidden="true" className="text-[#C8BFAF]">·</span>
-          <span className="inline-flex items-center gap-1 tabular-nums">
-            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {meal.prep_time_mins} mins
-          </span>
-          <span aria-hidden="true" className="text-[#C8BFAF]">·</span>
-          <span className={`tabular-nums ${soldOut ? 'text-[#9B2C2C] font-medium' : ''}`}>
-            {soldOut ? 'Sold out' : `${meal.available_qty} left`}
-          </span>
+        <div className="mt-3 space-y-1.5 border-t border-[#F0EAE1] pt-3 text-xs text-[#565048]">
+          <div className="flex items-start gap-1.5 font-medium text-[#1F5136]">
+            <Leaf className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="leading-snug">
+              Plastic-free · <span className="font-normal text-[#2F4F3B]">{meal.packaging_material}</span>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {meal.prep_time_mins} mins
+            </span>
+            <span aria-hidden="true" className="text-[#C8BFAF]">·</span>
+            <span className={`tabular-nums ${soldOut ? 'text-[#9B2C2C] font-medium' : ''}`}>
+              {soldOut ? 'Sold out' : `${meal.available_qty} left`}
+            </span>
+          </div>
         </div>
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-4">

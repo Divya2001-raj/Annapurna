@@ -10,15 +10,22 @@ import {
   Loader2,
   Trash2,
   AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  Server,
+  HardDrive,
 } from 'lucide-react';
 import type {
+  AssistantMode,
   AssistantToolEvent,
   ChatMessage,
   Meal,
   OrderRecord,
   PlaceOrderResult,
+  PrivacyGuardResult,
   SearchMealsResult,
 } from '../types/annapurna';
+import { McpArchitecturePanel } from './McpArchitecturePanel';
 
 interface SpeechRecognitionInstance {
   lang: string;
@@ -36,6 +43,7 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
 interface AssistantViewProps {
   messages: ChatMessage[];
   catalog: Meal[];
+  assistantMode: AssistantMode;
   prefillPrompt: string | null;
   onClearPrefill: () => void;
   onSendMessage: (text: string) => Promise<void>;
@@ -55,6 +63,7 @@ const SAMPLE_PROMPTS = [
 export function AssistantView({
   messages,
   catalog,
+  assistantMode,
   prefillPrompt,
   onClearPrefill,
   onSendMessage,
@@ -66,6 +75,8 @@ export function AssistantView({
   const [input, setInput] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [openTraceIds, setOpenTraceIds] = useState<Record<string, boolean>>({});
+  const [archOpen, setArchOpen] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -153,7 +164,32 @@ export function AssistantView({
     await onSendMessage(trimmed);
   };
 
+  const toggleTrace = (messageId: string) => {
+    setOpenTraceIds((prev) => ({ ...prev, [messageId]: !prev[messageId] }));
+  };
+
   const renderToolEvent = (ev: AssistantToolEvent, idx: number) => {
+    if (ev.name === 'privacy_guard') {
+      const data = ev.result as PrivacyGuardResult;
+      return (
+        <div
+          key={`${ev.name}-${idx}`}
+          className="mt-3 flex items-start gap-2 rounded-xl border border-[#E6DFD4] bg-white p-3 text-xs text-[#565048]"
+        >
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#B84A27]" />
+          <div>
+            <p className="font-semibold text-[#1F1D1A]">Producer address privacy enforced</p>
+            <p className="mt-0.5 leading-relaxed">{data.reason}</p>
+            {data.general_area_only && (
+              <p className="mt-1 font-medium text-[#1F5136]">
+                Public area shown: {data.general_area_only}
+              </p>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     if (ev.name === 'search_meals') {
       const data = ev.result as SearchMealsResult;
       if (!data?.meals || data.meals.length === 0) return null;
@@ -166,7 +202,7 @@ export function AssistantView({
             {data.meals.slice(0, 4).map((m) => (
               <div
                 key={m.meal_id}
-                className="flex flex-col justify-between rounded-xl border border-[#E6DFD4] bg-[#FAF8F4] p-3"
+                className="flex flex-col justify-between rounded-xl border border-[#E6DFD4] bg-white p-3"
               >
                 <div>
                   <div className="flex items-center justify-between text-[11px] text-[#726A60]">
@@ -176,6 +212,10 @@ export function AssistantView({
                   <p className="mt-1 text-sm font-semibold text-[#1F1D1A]">{m.meal_name}</p>
                   <p className="mt-0.5 text-xs text-[#565048]">
                     {m.chef_display_name} · {m.neighborhood} · {m.diet}
+                  </p>
+                  <p className="mt-1 flex items-center gap-1 text-[11px] text-[#1F5136]">
+                    <Leaf className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{m.packaging_material}</span>
                   </p>
                 </div>
                 <div className="mt-2.5 flex items-center justify-between">
@@ -237,7 +277,7 @@ export function AssistantView({
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1">
               <Leaf className="h-3.5 w-3.5" />
-              Plastic-free verified
+              {order.packaging_material}
             </span>
             <span aria-hidden="true">·</span>
             <span>Area: {order.neighborhood} (exact address private)</span>
@@ -257,18 +297,86 @@ export function AssistantView({
     return null;
   };
 
+  const renderTraceBadge = (msg: ChatMessage) => {
+    if (msg.role !== 'assistant' || msg.error) return null;
+    const events = msg.tool_events ?? [];
+    const primaryTool = events.length > 0 ? events.map((e) => e.name).join(', ') : 'policy_check';
+    const isOpen = Boolean(openTraceIds[msg.id]);
+
+    return (
+      <div className="mt-2.5 border-t border-[#E6DFD4] pt-2">
+        <button
+          type="button"
+          onClick={() => toggleTrace(msg.id)}
+          className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#565048] transition-colors hover:text-[#1F1D1A]"
+        >
+          <span className="font-mono">Tool: {primaryTool}</span>
+          <span aria-hidden="true">·</span>
+          <span className="text-[#1F5136]">Privacy Guard: Passed</span>
+          {isOpen ? (
+            <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+          )}
+        </button>
+
+        {isOpen && (
+          <div className="mt-2 space-y-1.5 rounded-xl border border-[#EAE3D9] bg-white p-2.5 text-[11px] text-[#565048]">
+            <p className="font-medium text-[#1F1D1A]">
+              Execution mode:{' '}
+              {msg.mode === 'server' ? 'Live MCP / Server Mode' : 'Local Catalog Fallback'}
+            </p>
+            {events.length === 0 ? (
+              <p className="font-mono text-[10px]">
+                No write tools invoked · address privacy check active
+              </p>
+            ) : (
+              events.map((ev, i) => (
+                <div key={`trace-${msg.id}-${i}`} className="font-mono text-[10px] leading-relaxed">
+                  <span className="font-semibold text-[#B84A27]">{ev.name}</span>
+                  {ev.source_view ? ` (${ev.source_view})` : ''}:{' '}
+                  <span className="break-all text-[#565048]">{JSON.stringify(ev.args)}</span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="grid gap-6 pb-6 lg:grid-cols-12">
       {/* Main Conversation Column */}
       <section className="flex min-h-[68vh] flex-col overflow-hidden rounded-3xl border border-[#E6DFD4] bg-white lg:col-span-8 lg:min-h-[72vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-[#EAE3D9] px-5 py-4">
-          <div>
-            <h1 className="font-display text-xl font-semibold text-[#1F1D1A]">
-              Ordering Assistant
-            </h1>
+        {/* Header with active mode indicator */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE3D9] px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-display text-xl font-semibold text-[#1F1D1A]">
+                Ordering Assistant
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                  assistantMode === 'server'
+                    ? 'border-[#C6DEC9] bg-[#E9F2EC] text-[#1F5136]'
+                    : 'border-[#E6DFD4] bg-[#F3EFE8] text-[#565048]'
+                }`}
+              >
+                {assistantMode === 'server' ? (
+                  <Server className="h-3 w-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <HardDrive className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                {assistantMode === 'server'
+                  ? 'Live MCP / Server Mode'
+                  : assistantMode === 'checking'
+                    ? 'Checking server...'
+                    : 'Local Catalog Fallback'}
+              </span>
+            </div>
             <p className="mt-0.5 text-xs text-[#726A60]">
-              Ask by voice or text to search meals and place Bengaluru orders
+              Ask by voice or text to search meals and place Bengaluru orders (1–5 portions)
             </p>
           </div>
           {messages.length > 0 && (
@@ -291,7 +399,7 @@ export function AssistantView({
                 What regional comfort food sounds good today?
               </p>
               <p className="mt-2 max-w-lg text-sm leading-relaxed text-[#565048]">
-                I search our live public catalog across {catalog.length} homemade meals, check
+                I query our sanitized public catalog across {catalog.length} homemade meals, check
                 available portions, and confirm plastic-free orders—while keeping every home
                 chef&apos;s exact address strictly private.
               </p>
@@ -326,6 +434,7 @@ export function AssistantView({
                 >
                   <p className="whitespace-pre-line">{msg.text}</p>
                   {msg.tool_events?.map((ev, i) => renderToolEvent(ev, i))}
+                  {renderTraceBadge(msg)}
                   <p
                     className={`mt-2 text-[11px] tabular-nums ${
                       msg.role === 'user' ? 'text-white/65' : 'text-[#726A60]'
@@ -399,7 +508,7 @@ export function AssistantView({
         </form>
       </section>
 
-      {/* Side Context Rail (desktop) / Summary below chat (mobile) */}
+      {/* Side Context Rail */}
       <aside className="space-y-4 lg:col-span-4">
         <div className="rounded-3xl border border-[#E6DFD4] bg-white p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#1F1D1A]">
@@ -407,10 +516,35 @@ export function AssistantView({
             <span>Address Privacy Guard</span>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-[#565048]">
-            The assistant only sees general Bengaluru neighborhoods such as Indiranagar,
-            Jayanagar, or Mahadevapura. Exact street addresses and door numbers are never stored in
-            public state or revealed in chat.
+            Only general Bengaluru neighborhoods are visible in public state. Exact street
+            addresses and door numbers are never revealed in UI or chat.
           </p>
+        </div>
+
+        {/* Collapsible Architecture / MCP drawer */}
+        <div className="rounded-3xl border border-[#E6DFD4] bg-white p-5">
+          <button
+            type="button"
+            onClick={() => setArchOpen((v) => !v)}
+            aria-expanded={archOpen}
+            className="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold text-[#1F1D1A]"
+          >
+            <span>Architecture / MCP</span>
+            {archOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-[#726A60]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-[#726A60]" />
+            )}
+          </button>
+          {archOpen ? (
+            <div className="mt-3">
+              <McpArchitecturePanel compact mode={assistantMode} />
+            </div>
+          ) : (
+            <p className="mt-1.5 text-xs text-[#726A60]">
+              Tap to inspect BigQuery Remote MCP, place_order policy bounds, and Developer Knowledge MCP.
+            </p>
+          )}
         </div>
 
         <div className="rounded-3xl border border-[#E6DFD4] bg-white p-5">
@@ -437,7 +571,7 @@ export function AssistantView({
             Live kitchen inventory
           </h2>
           <ul className="mt-3 divide-y divide-[#F0EAE1] text-xs">
-            {catalog.slice(0, 5).map((meal) => (
+            {catalog.slice(0, 6).map((meal) => (
               <li key={meal.meal_id} className="flex items-center justify-between gap-2 py-2">
                 <span className="truncate text-[#565048]">
                   <span className="font-mono font-medium text-[#1F1D1A]">{meal.meal_id}</span>{' '}

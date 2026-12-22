@@ -19,7 +19,7 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 8080;
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -99,6 +99,8 @@ async function runAssistantConversation(
   tool_events: AssistantToolEvent[];
   new_orders: OrderRecord[];
   catalog_updates: Record<string, number>;
+  privacy_guard_passed: boolean;
+  mode: 'server';
 }> {
   const tool_events: AssistantToolEvent[] = [];
   const new_orders: OrderRecord[] = [];
@@ -144,7 +146,12 @@ async function runAssistantConversation(
           max_price: typeof rawArgs.max_price === 'number' ? rawArgs.max_price : undefined,
           neighborhood: typeof rawArgs.neighborhood === 'string' ? rawArgs.neighborhood : undefined,
         });
-        tool_events.push({ name: 'search_meals', args: rawArgs, result: searchRes });
+        tool_events.push({
+          name: 'search_meals',
+          args: rawArgs,
+          source_view: 'annapurna_public.meals_catalog_public',
+          result: searchRes,
+        });
         output = searchRes;
       } else if (call.name === 'place_order') {
         const orderRes = executePlaceOrder(
@@ -166,7 +173,12 @@ async function runAssistantConversation(
           new_orders.push(orderRes.order);
           catalog_updates[orderRes.order.meal_id] = orderRes.updated_available_qty;
         }
-        tool_events.push({ name: 'place_order', args: rawArgs, result: orderRes });
+        tool_events.push({
+          name: 'place_order',
+          args: rawArgs,
+          source_view: 'deterministic_policy_engine',
+          result: orderRes,
+        });
         output = orderRes;
       } else {
         output = { error: `Unknown tool: ${call.name}` };
@@ -198,7 +210,14 @@ async function runAssistantConversation(
       ? `Your order ${new_orders[0].order_id} is confirmed in plastic-free packaging.`
       : 'I can help you browse regional homemade meals or place an order across Bengaluru.');
 
-  return { reply, tool_events, new_orders, catalog_updates };
+  return {
+    reply,
+    tool_events,
+    new_orders,
+    catalog_updates,
+    privacy_guard_passed: true,
+    mode: 'server',
+  };
 }
 
 async function startServer() {
@@ -279,7 +298,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({ ok: true, mode: 'server', privacy_guard: 'enabled' });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

@@ -19,6 +19,8 @@ export type BengaluruArea =
 
 export type NavTab = 'home' | 'assistant' | 'orders' | 'trust';
 
+export type AssistantMode = 'server' | 'fallback' | 'checking';
+
 /**
  * Strictly public-safe meal record.
  * Exact street addresses, flat/door numbers, GPS pins, and chef phone numbers
@@ -108,10 +110,18 @@ export interface PlaceOrderResult {
   updated_available_qty?: number;
 }
 
+export interface PrivacyGuardResult {
+  blocked: boolean;
+  reason: string;
+  general_area_only?: BengaluruArea;
+  chef_display_name?: string;
+}
+
 export interface AssistantToolEvent {
-  name: 'search_meals' | 'place_order';
+  name: 'search_meals' | 'place_order' | 'privacy_guard';
   args: Record<string, unknown>;
-  result: SearchMealsResult | PlaceOrderResult;
+  result: SearchMealsResult | PlaceOrderResult | PrivacyGuardResult;
+  source_view?: string;
 }
 
 export interface ChatMessage {
@@ -120,5 +130,7 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   tool_events?: AssistantToolEvent[];
+  privacy_guard_passed?: boolean;
+  mode?: 'server' | 'fallback';
   error?: boolean;
 }

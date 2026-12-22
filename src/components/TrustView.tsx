@@ -1,8 +1,10 @@
 import { ShieldCheck, Leaf, EyeOff, Lock, Bike, Camera, RotateCcw } from 'lucide-react';
-import type { OrderRecord } from '../types/annapurna';
+import type { AssistantMode, OrderRecord } from '../types/annapurna';
+import { McpArchitecturePanel } from './McpArchitecturePanel';
 
 interface TrustViewProps {
   orders: OrderRecord[];
+  assistantMode: AssistantMode;
   onGoToOrders: () => void;
   onResetDemo: () => void;
 }
@@ -26,7 +28,7 @@ const PACKAGING_STANDARDS = [
   },
 ];
 
-export function TrustView({ orders, onGoToOrders, onResetDemo }: TrustViewProps) {
+export function TrustView({ orders, assistantMode, onGoToOrders, onResetDemo }: TrustViewProps) {
   const verifiedChefProofs = orders.filter((o) => o.chef_packing_proof?.verified).length;
   const verifiedRiderProofs = orders.filter((o) => o.rider_handoff_proof?.verified).length;
 
@@ -134,36 +136,68 @@ export function TrustView({ orders, onGoToOrders, onResetDemo }: TrustViewProps)
         </div>
       </section>
 
+      {/* MCP & Privacy Architecture */}
+      <section>
+        <McpArchitecturePanel mode={assistantMode} />
+      </section>
+
       {/* Demo Proof Action Card */}
-      <section className="flex flex-col gap-4 rounded-3xl border border-[#E6DFD4] bg-white p-5 sm:flex-row sm:items-center sm:justify-between md:p-6">
-        <div className="flex items-start gap-3">
-          <Camera className="mt-0.5 h-5 w-5 shrink-0 text-[#B84A27]" />
-          <div>
-            <h2 className="font-sans text-sm font-semibold text-[#1F1D1A]">
-              Test the end-to-end proof workflow
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#565048]">
-              Open your orders to upload or preview chef packing proof and rider handoff photos.
-            </p>
+      <section className="space-y-4 rounded-3xl border border-[#E6DFD4] bg-white p-5 md:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <Camera className="mt-0.5 h-5 w-5 shrink-0 text-[#B84A27]" />
+            <div>
+              <h2 className="font-sans text-sm font-semibold text-[#1F1D1A]">
+                Two-step handoff verification
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#565048]">
+                Every order confirmation includes both upload and preview slots for live trust demos.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onGoToOrders}
+              className="min-h-[44px] whitespace-nowrap rounded-xl bg-[#B84A27] px-4 text-xs font-medium text-white transition-colors hover:bg-[#9A3B1D]"
+            >
+              Open proof slots
+            </button>
+            <button
+              type="button"
+              onClick={onResetDemo}
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E6DFD4] bg-white px-4 text-xs font-medium text-[#565048] transition-colors hover:bg-[#F3EFE8] hover:text-[#1F1D1A]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset demo data
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onGoToOrders}
-            className="min-h-[44px] whitespace-nowrap rounded-xl bg-[#B84A27] px-4 text-xs font-medium text-white transition-colors hover:bg-[#9A3B1D]"
-          >
-            Open proof slots
-          </button>
-          <button
-            type="button"
-            onClick={onResetDemo}
-            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E6DFD4] bg-white px-4 text-xs font-medium text-[#565048] transition-colors hover:bg-[#F3EFE8] hover:text-[#1F1D1A]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset demo data
-          </button>
+        <div className="grid grid-cols-1 gap-3 border-t border-[#EAE3D9] pt-4 sm:grid-cols-2">
+          <div className="rounded-2xl border border-[#EAE3D9] bg-[#FAF8F4] p-4">
+            <p className="text-xs font-semibold text-[#1F1D1A]">
+              1. Chef Packing Proof (Photo/Video)
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#565048]">
+              Confirms compostable leaf, bagasse, kraft, or kulhad sealing before the rider arrives.
+            </p>
+            <p className="mt-2 text-xs font-medium text-[#1F5136] tabular-nums">
+              {verifiedChefProofs} verified across {orders.length} {orders.length === 1 ? 'order' : 'orders'}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#EAE3D9] bg-[#FAF8F4] p-4">
+            <p className="text-xs font-semibold text-[#1F1D1A]">
+              2. Rider Pickup/Drop Verification (Photo/Video)
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#565048]">
+              Verifies tamper-free pickup from the masked neighborhood pin and contactless delivery.
+            </p>
+            <p className="mt-2 text-xs font-medium text-[#1F5136] tabular-nums">
+              {verifiedRiderProofs} verified across {orders.length} {orders.length === 1 ? 'order' : 'orders'}
+            </p>
+          </div>
         </div>
       </section>
 
